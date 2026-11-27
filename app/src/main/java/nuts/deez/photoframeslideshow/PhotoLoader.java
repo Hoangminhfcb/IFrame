@@ -194,6 +194,8 @@ final class PhotoLoader {
                     + String.format(Locale.getDefault(), "%.1f MB", MediaLibrary.size(path) / 1048576f);
             String camera = exif == null ? null : exif.getAttribute(ExifInterface.TAG_MODEL);
             if (camera != null) info += "  ·  " + camera;
+            String remoteInfo = ImmichLibrary.caption(context, path);
+            if (remoteInfo != null) info = remoteInfo;
             Photo result = new Photo(bitmap, blurred ? blur(bitmap, token) : null, info);
             if (closed || token != generation) return null;
             cache.put(key, result); stats();

@@ -38,7 +38,7 @@
     <string name="text_2_photos_side_by_side">2 ảnh · song đôi</string>
     <string name="text_3_photos_one_large_two_small">3 ảnh · một lớn, hai nhỏ</string>
     <string name="text_4_photos_2_2_grid">4 ảnh · lưới 2 × 2</string>
-    <string name="text_random_60_single_photo_preference">Ngẫu nhiên · ưu tiên 60% ảnh đơn</string>
+    <string name="text_random_60_single_photo_preference" formatted="false">Ngẫu nhiên · ưu tiên 60% ảnh đơn</string>
     <string name="text_shuffle_photos">Xáo trộn ảnh</string>
     <string name="text_transition_effect">Hiệu ứng chuyển trang</string>
     <string name="text_none">Không hiệu ứng</string>
@@ -87,9 +87,9 @@
     <string name="text_performance_memory">Hiệu suất &amp; bộ nhớ</string>
     <string name="text_preload_pages_for_smoother_transitions">Tải trước nhiều trang, ưu tiên chuyển ảnh mượt</string>
     <string name="text_photo_cache_budget">RAM dành cho cache</string>
-    <string name="text_balanced_35_of_heap">Cân bằng · 35% heap</string>
-    <string name="text_high_performance_55_of_heap">Hiệu suất cao · 55% heap</string>
-    <string name="text_maximum_70_of_heap">Tối đa · 70% heap</string>
+    <string name="text_balanced_35_of_heap" formatted="false">Cân bằng · 35% heap</string>
+    <string name="text_high_performance_55_of_heap" formatted="false">Hiệu suất cao · 55% heap</string>
+    <string name="text_maximum_70_of_heap" formatted="false">Tối đa · 70% heap</string>
     <string name="text_maximum_mode_caches_decoded_photos_and_collages_memory_is_reserve">Chế độ tối đa dùng RAM cho ảnh đã giải mã và trang ghép. Luôn chừa bộ nhớ cho trang đang xem, hiệu ứng và hệ thống; tự thu nhỏ cache khi thiếu RAM.</string>
     <string name="text_clear_photo_cache">Làm mới bộ nhớ ảnh</string>
     <string name="text_the_cache_will_be_cleared_when_you_return_to_the_frame">Cache sẽ được làm mới khi quay lại khung ảnh.</string>
@@ -100,6 +100,43 @@
     <string name="text_no_readable_media_found_grant_permission_or_rescan_the_library">Không tìm thấy nội dung có thể đọc. Thử cấp quyền hoặc quét lại thư viện.</string>
     <string name="text_unsupported_file_skipping">Tệp không được thiết bị hỗ trợ; sẽ bỏ qua.</string>
     <string name="text_no_capture_date">Không có ngày chụp</string>
-    <string name="cache_summary" formatted="false">Cache %.0f / %.0f MB · heap tối đa %.0f MB\nCache hit %d · tải mới %d</string>
+    <string name="cache_summary">Cache %1$.0f / %2$.0f MB · heap tối đa %3$.0f MB\nCache hit %4$d · tải mới %5$d</string>
     <string name="video_info">Video · %1$d × %2$d · %3$d giây</string>
+    <string name="immich_source">Server Immich (trực tiếp)</string>
+    <string name="immich_title">Cài đặt nguồn Immich</string>
+    <string name="immich_direct_hint">Ảnh tải trực tiếp từ Immich. Nguồn này dùng chung bố cục, hiệu ứng, đồng hồ và cài đặt RAM của app hiện tại.</string>
+    <string name="immich_configure">Cấu hình Immich / cache offline</string>
+    <string name="immich_server">URL server</string>
+    <string name="immich_key">API key (lưu mã hóa trên thiết bị)</string>
+    <string name="immich_permissions">Cần asset.read, asset.view. Thêm album.read, person.read, tag.read cho các bộ chọn tương ứng.</string>
+    <string name="immich_test">Kiểm tra kết nối</string>
+    <string name="immich_connecting">Đang kết nối…</string>
+    <string name="immich_connected">Đã kết nối Immich %1$s · %2$d mục ở trang đầu</string>
+    <string name="immich_albums">ID album được chọn (trống = toàn bộ timeline)</string>
+    <string name="immich_excluded">ID album loại trừ</string>
+    <string name="immich_people">ID người</string>
+    <string name="immich_tags">ID thẻ</string>
+    <string name="immich_choose_albums">Chọn album</string>
+    <string name="immich_choose_excluded">Chọn album loại trừ</string>
+    <string name="immich_choose_people">Chọn người</string>
+    <string name="immich_choose_tags">Chọn thẻ</string>
+    <string name="immich_favorites">Chỉ ảnh yêu thích</string>
+    <string name="immich_memories">Ngày này năm xưa</string>
+    <string name="immich_since">Chụp từ ngày (yyyy-MM-dd, tùy chọn)</string>
+    <string name="immich_until">Chụp đến ngày (yyyy-MM-dd, tùy chọn)</string>
+    <string name="immich_rating">Số sao tối thiểu (0–5, 0 = tất cả)</string>
+    <string name="immich_quota">Giới hạn media offline (MB, 128–32768)</string>
+    <string name="immich_refresh">Làm mới danh sách (phút, 5–1440)</string>
+    <string name="immich_cache_hint">Cache giữ qua khởi động lại app và máy. Offline chỉ xem được media đã tải. Bình thường tải từng đợt 32 mục; Tải trước sẽ tải đến giới hạn cache. Giữ app thức ở màn hình trình chiếu để tải. RAM dùng cài đặt Hiệu năng / bộ nhớ hiện có. Nguồn Immich không trộn ảnh trên máy.</string>
+    <string name="immich_save">Lưu cài đặt Immich</string>
+    <string name="immich_download_all">Lưu và tải trước khi trở lại khung ảnh</string>
+    <string name="immich_cached">Immich · %1$d mục đã có offline</string>
+    <string name="immich_downloading">Immich · đang tải %1$d mục</string>
+    <string name="immich_offline">Immich offline · %1$d mục đã lưu</string>
+    <string name="immich_configure_first">Mở Cấu hình Immich để nhập server và API key.</string>
+    <string name="immich_storage_full">Cache offline đầy hoặc bộ nhớ máy gần đầy. Tăng giới hạn cache hoặc giải phóng bộ nhớ.</string>
+    <string name="immich_number_range">%1$s phải từ %2$d đến %3$d</string>
+    <string name="immich_invalid_id">ID album/người/thẻ không hợp lệ</string>
+    <string name="immich_invalid_dates">Ngày bắt đầu phải trước ngày kết thúc</string>
+    <string name="immich_failed">Không kết nối được Immich</string>
 </resources>

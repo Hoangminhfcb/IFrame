@@ -57,8 +57,11 @@ public class SettingsActivity extends AppCompatActivity {
                 new String[]{"English", "Tiếng Việt"}, "en");
 
         LinearLayout library = card(this.getString(R.string.text_photos_videos), this.getString(R.string.text_read_public_media_from_internal_storage_and_memory_cards));
-        stringChoice(library, this.getString(R.string.text_slideshow_source), "mediaSource", new String[]{"all", "pictures"},
-                new String[]{this.getString(R.string.text_entire_device_library), this.getString(R.string.text_pictures_folder_including_subfolders)}, "all");
+        stringChoice(library, this.getString(R.string.text_slideshow_source), "mediaSource", new String[]{"all", "pictures", "immich"},
+                new String[]{this.getString(R.string.text_entire_device_library), this.getString(R.string.text_pictures_folder_including_subfolders), getString(R.string.immich_source)}, "all");
+        Button immich = new Button(this); immich.setText(R.string.immich_configure); immich.setAllCaps(false);
+        immich.setOnClickListener(v -> startActivity(new android.content.Intent(this, ImmichSettingsActivity.class)));
+        library.addView(immich);
         toggle(library, this.getString(R.string.text_include_videos), "includeVideos", true);
         toggle(library, this.getString(R.string.text_enable_video_sound), "videoSound", false);
         text(library, this.getString(R.string.text_videos_play_on_their_own_page_and_advance_when_finished_gifs_show), 14, 0xffaab9c9, false);

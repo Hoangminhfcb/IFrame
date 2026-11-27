@@ -38,7 +38,7 @@
     <string name="text_2_photos_side_by_side">2 photos · side by side</string>
     <string name="text_3_photos_one_large_two_small">3 photos · one large, two small</string>
     <string name="text_4_photos_2_2_grid">4 photos · 2 × 2 grid</string>
-    <string name="text_random_60_single_photo_preference">Random · 60% single-photo preference</string>
+    <string name="text_random_60_single_photo_preference" formatted="false">Random · 60% single-photo preference</string>
     <string name="text_shuffle_photos">Shuffle photos</string>
     <string name="text_transition_effect">Transition effect</string>
     <string name="text_none">None</string>
@@ -87,9 +87,9 @@
     <string name="text_performance_memory">Performance &amp; memory</string>
     <string name="text_preload_pages_for_smoother_transitions">Preload pages for smoother transitions</string>
     <string name="text_photo_cache_budget">Photo cache budget</string>
-    <string name="text_balanced_35_of_heap">Balanced · 35% of heap</string>
-    <string name="text_high_performance_55_of_heap">High performance · 55% of heap</string>
-    <string name="text_maximum_70_of_heap">Maximum · 70% of heap</string>
+    <string name="text_balanced_35_of_heap" formatted="false">Balanced · 35% of heap</string>
+    <string name="text_high_performance_55_of_heap" formatted="false">High performance · 55% of heap</string>
+    <string name="text_maximum_70_of_heap" formatted="false">Maximum · 70% of heap</string>
     <string name="text_maximum_mode_caches_decoded_photos_and_collages_memory_is_reserve">Maximum mode caches decoded photos and collages. Memory is reserved for the current page, transitions and system; the cache shrinks under memory pressure.</string>
     <string name="text_clear_photo_cache">Clear photo cache</string>
     <string name="text_the_cache_will_be_cleared_when_you_return_to_the_frame">The cache will be cleared when you return to the frame.</string>
@@ -100,6 +100,43 @@
     <string name="text_no_readable_media_found_grant_permission_or_rescan_the_library">No readable media found. Grant permission or rescan the library.</string>
     <string name="text_unsupported_file_skipping">Unsupported file; skipping.</string>
     <string name="text_no_capture_date">No capture date</string>
-    <string name="cache_summary" formatted="false">Cache %.0f / %.0f MB · max heap %.0f MB\nCache hits %d · loads %d</string>
+    <string name="cache_summary">Cache %1$.0f / %2$.0f MB · max heap %3$.0f MB\nCache hits %4$d · loads %5$d</string>
     <string name="video_info">Video · %1$d × %2$d · %3$d seconds</string>
+    <string name="immich_source">Immich server (direct)</string>
+    <string name="immich_title">Immich source settings</string>
+    <string name="immich_direct_hint">Photos come directly from Immich. Existing slideshow layouts, effects, clock and memory settings apply to this source too.</string>
+    <string name="immich_configure">Configure Immich / offline cache</string>
+    <string name="immich_server">Server URL</string>
+    <string name="immich_key">API key (encrypted on this device)</string>
+    <string name="immich_permissions">Required: asset.read, asset.view. Add album.read, person.read and tag.read for the respective selectors.</string>
+    <string name="immich_test">Test connection</string>
+    <string name="immich_connecting">Connecting…</string>
+    <string name="immich_connected">Connected to Immich %1$s · %2$d items on first page</string>
+    <string name="immich_albums">Included album IDs (empty = all timeline media)</string>
+    <string name="immich_excluded">Excluded album IDs</string>
+    <string name="immich_people">Person IDs</string>
+    <string name="immich_tags">Tag IDs</string>
+    <string name="immich_choose_albums">Choose albums</string>
+    <string name="immich_choose_excluded">Choose excluded albums</string>
+    <string name="immich_choose_people">Choose people</string>
+    <string name="immich_choose_tags">Choose tags</string>
+    <string name="immich_favorites">Favorites only</string>
+    <string name="immich_memories">On this day in previous years</string>
+    <string name="immich_since">Taken after (yyyy-MM-dd, optional)</string>
+    <string name="immich_until">Taken before (yyyy-MM-dd, optional)</string>
+    <string name="immich_rating">Minimum stars (0–5, 0 = all)</string>
+    <string name="immich_quota">Offline media limit (MB, 128–32768)</string>
+    <string name="immich_refresh">Refresh catalog (minutes, 5–1440)</string>
+    <string name="immich_cache_hint">Offline files survive app and device restarts. Only downloaded media is available offline. Normal playback downloads batches of 32; Download ahead fills the cache until its limit. Keep the app awake in the foreground to download. RAM uses the existing Performance / memory settings. Local media is never added to the Immich playlist.</string>
+    <string name="immich_save">Save Immich settings</string>
+    <string name="immich_download_all">Save and download ahead on return</string>
+    <string name="immich_cached">Immich · %1$d media files available offline</string>
+    <string name="immich_downloading">Immich · downloading %1$d files</string>
+    <string name="immich_offline">Immich offline · %1$d cached media files</string>
+    <string name="immich_configure_first">Choose Configure Immich and enter your server and API key.</string>
+    <string name="immich_storage_full">Offline cache is full or device storage is low. Increase the cache limit or free storage.</string>
+    <string name="immich_number_range">%1$s must be between %2$d and %3$d</string>
+    <string name="immich_invalid_id">Invalid album/person/tag ID</string>
+    <string name="immich_invalid_dates">Start date must not follow end date</string>
+    <string name="immich_failed">Cannot connect to Immich</string>
 </resources>
