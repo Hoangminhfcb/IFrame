@@ -45,6 +45,7 @@ public class PhotoFrameView extends AppCompatImageView {
         previous = null; fraction = 1; invalidate();
     }
     void clearPhoto() { finishTransition(); current = null; invalidate(); }
+    boolean hasPhoto() { return current != null; }
     @Override protected void onDetachedFromWindow() { finishTransition(); super.onDetachedFromWindow(); }
     @Override protected void onDraw(Canvas canvas) {
         if (current == null) { super.onDraw(canvas); return; }

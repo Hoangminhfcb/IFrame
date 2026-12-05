@@ -35,6 +35,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -50,13 +52,18 @@ public class MainActivity extends AppCompatActivity {
     PowerManager.WakeLock keepAlive;
     Handler updateImageHandler;
     private final Handler ntpHandler = new Handler();
+    private final Handler mediaRefreshHandler = new Handler();
+    private Map<String,String> immichMemoryLabels = new HashMap<>();
+    private String immichMemoryMode = "off";
+    private int immichMemoryInterval = 5;
     private ClockTask ntpTask;
     private final ExecutorService mediaScanner = Executors.newSingleThreadExecutor();
     private Future<?> scanJob;
     private boolean scanning;
+    private boolean playlistDirty, loadingPhoto;
     private int scanSerial;
     private long lastScanAt, configModified = -1, cacheRevision;
-    private String sourceSettings = "", resumeSource, immichStatus = "";
+    private String sourceSettings = "", resumeSource;
     private final Set<String> unreadableMedia = new HashSet<>();
     List<String> allPictures = new ArrayList<>(), picturesRemaining = new ArrayList<>();
     ArrayList<Integer> randomPageStarts = new ArrayList<>(), randomPageCounts = new ArrayList<>();
@@ -81,10 +88,19 @@ public class MainActivity extends AppCompatActivity {
             ntpHandler.postDelayed(this, ntpUpdateTime * 1000L);
         }
     };
+    private final Runnable mediaRefresh = new Runnable() {
+        @Override public void run() {
+            if (controls == null || controls.blocked()) return;
+            if (ImmichConfig.selected(MainActivity.this)) requestMediaScan(false);
+            mediaRefreshHandler.postDelayed(this, 60000);
+        }
+    };
     private static final class PlaybackState {
         List<String> all, remaining;
         ArrayList<Integer> starts, counts;
         int index, mode; String sourceSettings;
+        Map<String,String> memories;
+        boolean playlistDirty;
     }
     private String activeLanguage;
     @Override protected void attachBaseContext(android.content.Context base) {
@@ -106,6 +122,8 @@ public class MainActivity extends AppCompatActivity {
             allPictures = state.all; picturesRemaining = state.remaining;
             randomPageStarts = state.starts; randomPageCounts = state.counts;
             imageIndex = state.index; pagePlanMode = state.mode; sourceSettings = state.sourceSettings == null ? "" : state.sourceSettings;
+            if (state.memories != null) immichMemoryLabels = state.memories;
+            playlistDirty = state.playlistDirty;
         }
         if (saved != null) {
             pause = saved.getBoolean("pause"); resumeSource = saved.getString("resumeSource");
@@ -135,7 +153,7 @@ public class MainActivity extends AppCompatActivity {
         PlaybackState state = new PlaybackState();
         state.all = allPictures; state.remaining = picturesRemaining;
         state.starts = randomPageStarts; state.counts = randomPageCounts;
-        state.index = imageIndex; state.mode = pagePlanMode; state.sourceSettings = sourceSettings; return state;
+        state.index = imageIndex; state.mode = pagePlanMode; state.sourceSettings = sourceSettings; state.memories = immichMemoryLabels; state.playlistDirty = playlistDirty; return state;
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out); out.putBoolean("pause", pause);
@@ -156,6 +174,7 @@ public class MainActivity extends AppCompatActivity {
         if (controls != null) controls.close();
         photoRequest++; scanSerial++; mediaScanner.shutdownNow();
         updateImageHandler.removeCallbacksAndMessages(null); ntpHandler.removeCallbacksAndMessages(null);
+        mediaRefreshHandler.removeCallbacksAndMessages(null);
         if (ntpTask != null) ntpTask.cancel(true);
         video.stop(); image.clearPhoto(); image.setImageDrawable(null); photoLoader.suspend();
         if (keepAlive.isHeld()) keepAlive.release(); super.onDestroy();
@@ -184,6 +203,9 @@ public class MainActivity extends AppCompatActivity {
     }
     void applySettings() {
         SharedPreferences prefs = FramePreferences.get(this);
+        SharedPreferences remote = ImmichConfig.prefs(this);
+        immichMemoryMode = remote.getString("memoryMode", remote.getBoolean("memories", false) ? "only" : "off");
+        immichMemoryInterval = remote.getInt("memoryInterval", 5);
         imageUpdateTime = Math.max(3, prefs.getInt("imageTime", imageUpdateTime));
         int mode = FramePreferences.photoCount(this);
         randomPhotoCount = mode == 0; configuredPhotoCount = randomPhotoCount ? 1 : mode;
@@ -202,7 +224,10 @@ public class MainActivity extends AppCompatActivity {
         if (!sources.equals(sourceSettings)) {
             sourceSettings = sources; photoRequest++; scanSerial++;
             if (scanJob != null) scanJob.cancel(true);
-            scanning = false; lastScanAt = 0; unreadableMedia.clear(); immichStatus = "";
+            scanning = false; lastScanAt = 0; unreadableMedia.clear();
+            playlistDirty = false; loadingPhoto = false;
+            immichMemoryLabels.clear(); photoLoader.clear();
+            if (controls != null) controls.setMemory("");
             // Switching source must never leave the previous source playing or in a retained page plan.
             stopVideo(); image.clearPhoto(); allPictures = new ArrayList<>(); picturesRemaining = new ArrayList<>();
             randomPageStarts.clear(); randomPageCounts.clear(); imageIndex = -1; resumeSource = null;
@@ -216,11 +241,14 @@ public class MainActivity extends AppCompatActivity {
         if (imageIndex >= 0 && imageIndex < picturesRemaining.size()) showPictureAsync(picturesRemaining.get(imageIndex));
         else updateImage();
         delayImageUpdate(); ntpHandler.removeCallbacks(ntpRunnable); ntpHandler.postDelayed(ntpRunnable, ntpUpdateTime * 1000L);
+        mediaRefreshHandler.removeCallbacks(mediaRefresh); mediaRefreshHandler.postDelayed(mediaRefresh, 60000);
     }
     void suspendFrame() {
         updateImageHandler.removeCallbacksAndMessages(null); ntpHandler.removeCallbacksAndMessages(null);
+        mediaRefreshHandler.removeCallbacksAndMessages(null);
         if (ntpTask != null) ntpTask.cancel(true);
         photoRequest++; photoLoader.suspend(); image.finishTransition(); video.setPaused(true);
+        loadingPhoto = false;
         if (scanJob != null && scanning) { scanJob.cancel(true); scanSerial++; scanning = false; lastScanAt = 0; }
         if (keepAlive.isHeld()) keepAlive.release();
     }
@@ -233,6 +261,7 @@ public class MainActivity extends AppCompatActivity {
     }
     void delayImageUpdate() {
         updateImageHandler.removeCallbacks(updateImageRunnable);
+        if (loadingPhoto) return; // A page gets its full interval only after decoding finishes.
         if (controls != null) controls.resetCountdown();
         if (!pause && active && !showingVideo && (controls == null || !controls.blocked())) updateImageHandler.postDelayed(updateImageRunnable, imageUpdateTime * 1000L);
     }
@@ -251,51 +280,77 @@ public class MainActivity extends AppCompatActivity {
                 try {
                     ImmichLibrary library = new ImmichLibrary(getApplicationContext(), ImmichConfig.load(this));
                     List<String> files = library.scan((ready, message) -> {
-                        if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(ready, serial, false, message));
+                        Map<String,String> memories = library.memoryLabels();
+                        if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(ready, serial, false, message, memories));
                     });
-                    if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(files, serial, true, null));
+                    Map<String,String> memories = library.memoryLabels();
+                    if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(files, serial, true, null, memories));
                 } catch (Exception e) {
-                    if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(new ArrayList<>(), serial, true, getString(R.string.immich_failed)));
+                    if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(new ArrayList<>(allPictures), serial, true, getString(R.string.immich_failed), new HashMap<>(immichMemoryLabels)));
                 }
             } else {
                 List<String> files = MediaLibrary.scan(getApplicationContext(), "all".equals(source), videos, imageFolder);
-                if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(files, serial, true, null));
+                if (!Thread.currentThread().isInterrupted()) runOnUiThread(() -> applyMediaSources(files, serial, true, null, Collections.emptyMap()));
             }
         });
     }
-    private void applyMediaSources(List<String> sources, int serial, boolean complete, String message) {
+    private void applyMediaSources(List<String> sources, int serial, boolean complete, String message, Map<String,String> memories) {
         if (isDestroyed() || serial != scanSerial) return;
         scanning = !complete;
-        if (message != null) immichStatus = message;
-        if (allPictures.equals(sources) && !picturesRemaining.isEmpty()) return;
-        String current = imageIndex >= 0 && imageIndex < picturesRemaining.size() ? picturesRemaining.get(imageIndex) : resumeSource;
-        allPictures = new ArrayList<>(sources); unreadableMedia.retainAll(sources); refillRemainingPictures();
+        boolean sameMemories = immichMemoryLabels.equals(memories);
+        immichMemoryLabels = new HashMap<>(memories);
+        if (allPictures.equals(sources) && sameMemories && !picturesRemaining.isEmpty()) return;
+        allPictures = new ArrayList<>(sources); unreadableMedia.retainAll(sources);
+        if (imageIndex >= 0 && imageIndex < picturesRemaining.size()) {
+            // Download batches may insert, remove or shuffle files. Keep the current page plan
+            // and its countdown until navigation, including while paused or decoding a collage.
+            playlistDirty = true;
+            if (controls != null && !controls.blocked()) refreshMemoryBadge();
+            return;
+        }
+        String current = resumeSource;
+        refillRemainingPictures();
         int found = current == null ? -1 : picturesRemaining.indexOf(current);
         imageIndex = found >= 0 ? randomPageStarts.get(randomPageIndex(found)) : picturesRemaining.isEmpty() ? -1 : 0;
         resumeSource = null; photosPerPage = countAt(imageIndex);
         if (controls != null && !controls.blocked()) {
+            refreshMemoryBadge();
             if (imageIndex >= 0) showPictureAsync(picturesRemaining.get(imageIndex)); else showNoPicturesIcon();
             delayImageUpdate();
         }
     }
     void refillRemainingPictures() {
+        playlistDirty = false;
         picturesRemaining = new ArrayList<>(allPictures); picturesRemaining.removeAll(unreadableMedia);
-        if (shuffleImages) Collections.shuffle(picturesRemaining); else Collections.sort(picturesRemaining, String::compareToIgnoreCase);
+        if (ImmichConfig.selected(this)) picturesRemaining = ImmichMemories.playlist(picturesRemaining, immichMemoryLabels.keySet(), immichMemoryMode, immichMemoryInterval, shuffleImages);
+        else if (shuffleImages) Collections.shuffle(picturesRemaining); else Collections.sort(picturesRemaining, String::compareToIgnoreCase);
         randomPageStarts.clear(); randomPageCounts.clear(); ensureRandomPages();
+    }
+    private boolean applyPendingPlaylist(int direction) {
+        if (!playlistDirty) return false;
+        String next = picturesRemaining.isEmpty() ? null : picturesRemaining.get(adjacentPage(direction));
+        refillRemainingPictures();
+        int found = next == null ? -1 : picturesRemaining.indexOf(next);
+        imageIndex = found >= 0 ? randomPageStarts.get(randomPageIndex(found))
+                : direction < 0 && !randomPageStarts.isEmpty() ? randomPageStarts.get(randomPageStarts.size() - 1) : 0;
+        return true;
     }
     void updateImage() {
         if (controls != null && controls.blocked()) return;
         loadConfigFile(); updateFlagsAndStuff();
-        imageIndex = imageIndex < 0 ? 0 : imageIndex + countAt(imageIndex);
+        if (!applyPendingPlaylist(1)) imageIndex = imageIndex < 0 ? 0 : imageIndex + countAt(imageIndex);
         if (imageIndex >= picturesRemaining.size()) { requestMediaScan(false); refillRemainingPictures(); imageIndex = 0; }
         photosPerPage = countAt(imageIndex);
-        if (imageIndex < picturesRemaining.size()) showPictureAsync(picturesRemaining.get(imageIndex)); else showNoPicturesIcon();
+        if (imageIndex >= 0 && imageIndex < picturesRemaining.size()) showPictureAsync(picturesRemaining.get(imageIndex)); else showNoPicturesIcon();
     }
     void goToNextImage() { transitionDirection = 1; updateImage(); if (!pause) delayImageUpdate(); }
     void goToPreviousImage() {
         if (controls.blocked()) return;
         if (picturesRemaining.isEmpty()) { goToNextImage(); return; }
-        transitionDirection = -1; imageIndex = adjacentPage(-1); photosPerPage = countAt(imageIndex);
+        transitionDirection = -1;
+        if (!applyPendingPlaylist(-1)) imageIndex = adjacentPage(-1);
+        if (picturesRemaining.isEmpty()) { showNoPicturesIcon(); return; }
+        photosPerPage = countAt(imageIndex);
         showPictureAsync(picturesRemaining.get(imageIndex)); if (!pause) delayImageUpdate();
     }
     void ensureRandomPages() {
@@ -330,25 +385,40 @@ public class MainActivity extends AppCompatActivity {
     }
     private void stopVideo() { showingVideo = false; video.stop(); video.setVisibility(View.GONE); image.setVisibility(View.VISIBLE); }
     void showNoPicturesIcon() {
+        loadingPhoto = false;
         photoRequest++; stopVideo(); image.clearPhoto(); image.setImageResource(R.drawable.no_images);
-        if (controls != null && ImmichConfig.selected(this) && !immichStatus.isEmpty()) { controls.setPhoto(immichStatus); return; }
+        if (controls != null) controls.setMemory("");
+        if (controls != null && ImmichConfig.selected(this)) { controls.setPhoto(getString(R.string.immich_no_cached_media)); return; }
         if (controls != null) controls.setPhoto(scanning ? MainActivity.this.getString(R.string.text_searching_for_photos_and_videos) : MainActivity.this.getString(R.string.text_no_readable_media_found_grant_permission_or_rescan_the_library));
     }
-    void showBrokenImageIcon() { stopVideo(); image.clearPhoto(); image.setImageResource(R.drawable.broken_image); }
     private void failedPage(List<String> sources, int request) {
-        unreadableMedia.addAll(sources); showBrokenImageIcon();
-        controls.setPhoto(MainActivity.this.getString(R.string.text_unsupported_file_skipping));
+        if(request!=photoRequest||controls.blocked())return;
+        loadingPhoto = false;
+        unreadableMedia.addAll(sources);stopVideo();
+        Log.w(TAG,"Skipping media that failed during playback; keeping the previous photo");
+        List<String> failed=new ArrayList<>(sources);
+        if(!mediaScanner.isShutdown())mediaScanner.submit(()->{try(MediaSupport support=new MediaSupport(getApplicationContext())){for(String path:failed){if(MediaLibrary.isVideo(path))support.reject(path);else support.invalidate(path);}}});
+        String next=null;
+        for(int offset=0;offset<picturesRemaining.size();offset++) {
+            String candidate=picturesRemaining.get((Math.max(0,imageIndex)+offset)%picturesRemaining.size());
+            if(!unreadableMedia.contains(candidate)){next=candidate;break;}
+        }
+        refillRemainingPictures();
         updateImageHandler.removeCallbacks(updateImageRunnable);
-        if (!pause && !controls.blocked()) updateImageHandler.postDelayed(() -> {
-            if (photoRequest == request && !pause && !controls.blocked()) goToNextImage();
-        }, 1000);
+        if(next==null||picturesRemaining.isEmpty()){imageIndex=-1;if(!image.hasPhoto())showNoPicturesIcon();return;}
+        imageIndex=randomPageStarts.get(randomPageIndex(picturesRemaining.indexOf(next)));
+        updateImageHandler.post(()->{if(photoRequest==request&&!isDestroyed()&&!controls.blocked())showPictureAsync(picturesRemaining.get(imageIndex));});
     }
     private void showVideo(String source, int request) {
-        photoLoader.suspend(); showingVideo = true; image.clearPhoto(); image.setVisibility(View.INVISIBLE); video.setVisibility(View.VISIBLE);
-        updateImageHandler.removeCallbacks(updateImageRunnable); controls.setPhoto("Video");
+        photoLoader.suspend(); showingVideo = true; video.setVisibility(View.VISIBLE);
+        updateImageHandler.removeCallbacks(updateImageRunnable);
         video.show(source, !FramePreferences.get(this).getBoolean("videoSound", false), pause || !active || controls.blocked(), new FrameVideoView.Listener() {
             @Override public void prepared(int width, int height, int duration) {
-                if (photoRequest == request && !isDestroyed()) controls.setPhoto(getString(R.string.video_info, width, height, duration / 1000));
+                if (photoRequest == request && !isDestroyed()) {
+                    loadingPhoto = false;
+                    image.setVisibility(View.INVISIBLE);controls.setPhoto("");refreshMemoryBadge();
+                    photoLoader.loadVideoInformation(source,width,height,duration,info->{if(photoRequest==request&&!isDestroyed()&&!controls.blocked())controls.setPhoto(info);});
+                }
             }
             @Override public void completed() { if (photoRequest == request && !pause && !controls.blocked()) goToNextImage(); }
             @Override public void failed() { if (photoRequest == request) failedPage(Collections.singletonList(source), request); }
@@ -357,6 +427,7 @@ public class MainActivity extends AppCompatActivity {
     }
     void showPictureAsync(String source) {
         int request = ++photoRequest; photosPerPage = countAt(imageIndex);
+        loadingPhoto = true; updateImageHandler.removeCallbacks(updateImageRunnable);
         if (MediaLibrary.isVideo(source)) {
             if (FramePreferences.get(this).getBoolean("includeVideos", true)) showVideo(source, request);
             else failedPage(Collections.singletonList(source), request);
@@ -367,9 +438,10 @@ public class MainActivity extends AppCompatActivity {
         final List<String> paths = pagePaths(imageIndex);
         photoLoader.loadPage(paths, frameWidth, frameHeight, cropPhotos, blurPhotos, result -> {
             if (photoRequest != request || isFinishing() || isDestroyed() || controls.blocked()) return;
-            if (result == null) { failedPage(paths, request); return; }
+            loadingPhoto = false;
+            if (result == null || !result.unavailable.isEmpty()) { failedPage(result==null?paths:result.unavailable, request); return; }
             image.show(result, transitionEffect, transitionDuration, direction, cropPhotos, blurPhotos);
-            controls.setPhoto(result.info); delayImageUpdate();
+            controls.setPhoto(result.info); refreshMemoryBadge(); delayImageUpdate();
             int pages = randomPageStarts.size();
             if (pages > 1) {
                 prefetchPage(adjacentPage(-1));
@@ -377,6 +449,15 @@ public class MainActivity extends AppCompatActivity {
                 for (int i = 1; i <= ahead; i++) prefetchPage(adjacentPage(i));
             }
         });
+    }
+    private void refreshMemoryBadge() {
+        if (controls == null) return;
+        Set<String> labels = new java.util.LinkedHashSet<>();
+        for (String path : pagePaths(imageIndex)) {
+            String label = immichMemoryLabels.get(path);
+            if (label != null && !"off".equals(immichMemoryMode)) labels.add(label);
+        }
+        controls.setMemory(android.text.TextUtils.join("\n", labels));
     }
     private void prefetchPage(int index) {
         List<String> paths = pagePaths(index);

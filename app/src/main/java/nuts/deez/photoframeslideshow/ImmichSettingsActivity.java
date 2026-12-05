@@ -16,6 +16,7 @@ public class ImmichSettingsActivity extends AppCompatActivity {
     private ImmichConfig config;
     private LinearLayout form;
     private TextView status;
+    private Spinner memoryMode;
     private final Map<String,EditText> fields=new HashMap<>();
     private final Map<String,Switch> switches=new HashMap<>();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -41,12 +42,28 @@ public class ImmichSettingsActivity extends AppCompatActivity {
         field("excluded",R.string.immich_excluded,config.excluded,false,false);picker("albums","excluded",R.string.immich_choose_excluded);
         field("people",R.string.immich_people,config.people,false,false);picker("people","people",R.string.immich_choose_people);
         field("tags",R.string.immich_tags,config.tags,false,false);picker("tags","tags",R.string.immich_choose_tags);
-        toggle("favorites",R.string.immich_favorites,config.favorites);toggle("memories",R.string.immich_memories,config.memories);
+        toggle("favorites",R.string.immich_favorites,config.favorites);
+        label(R.string.immich_memory_mode);
+        memoryMode=new Spinner(this);
+        ArrayAdapter<String> modes=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,new String[]{getString(R.string.immich_memory_off),getString(R.string.immich_memory_mix),getString(R.string.immich_memory_only)}) {
+            private android.view.View style(android.view.View view){TextView text=(TextView)view;text.setTextColor(0xfff3f6fa);text.setTextSize(16);text.setPadding(16,20,16,20);text.setBackgroundColor(0xff243241);return view;}
+            @Override public android.view.View getView(int position,android.view.View reuse,android.view.ViewGroup parent){return style(super.getView(position,reuse,parent));}
+            @Override public android.view.View getDropDownView(int position,android.view.View reuse,android.view.ViewGroup parent){return style(super.getDropDownView(position,reuse,parent));}
+        };
+        modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);memoryMode.setAdapter(modes);
+        memoryMode.setSelection("only".equals(config.memoryMode)?2:"mixed".equals(config.memoryMode)?1:0);form.addView(memoryMode);
+        memoryMode.setTag("memoryMode");
+        field("memoryDays",R.string.immich_memory_days,String.valueOf(config.memoryDays),false,true);
+        field("memoryInterval",R.string.immich_memory_interval,String.valueOf(config.memoryInterval),false,true);
+        label(R.string.immich_memory_hint);
         field("since",R.string.immich_since,config.since,false,false);field("until",R.string.immich_until,config.until,false,false);
         field("rating",R.string.immich_rating,String.valueOf(config.rating),false,true);
-        field("diskMb",R.string.immich_quota,String.valueOf(config.diskMb),false,true);
+        label(R.string.immich_fixed_cache);
         field("syncMinutes",R.string.immich_refresh,String.valueOf(config.syncMinutes),false,true);
+        toggle("offlineOnly",R.string.immich_offline_only,config.offlineOnly);
         label(R.string.immich_cache_hint);
+        TextView cacheStatus=label(R.string.immich_cache_loading);
+        worker.execute(()->{try{String summary=new ImmichLibrary(this,config).cacheSummary();runOnUiThread(()->{if(!isDestroyed())cacheStatus.setText(summary);});}catch(Exception e){runOnUiThread(()->{if(!isDestroyed())cacheStatus.setText(R.string.immich_cache_unavailable);});}});
         button(R.string.immich_save,()->save(false));button(R.string.immich_download_all,()->save(true));
         button(R.string.text_back_to_frame,this::finish);
     }
@@ -75,10 +92,13 @@ public class ImmichSettingsActivity extends AppCompatActivity {
         SimpleDateFormat fmt=new SimpleDateFormat("yyyy-MM-dd",Locale.US);fmt.setLenient(false);
         for(String date:new String[]{c.since,c.until})if(!date.isEmpty()){if(!date.matches("\\d{4}-\\d{2}-\\d{2}"))throw new IllegalArgumentException("yyyy-MM-dd");fmt.parse(date);}
         if(!c.since.isEmpty()&&!c.until.isEmpty()&&c.since.compareTo(c.until)>0)throw new IllegalArgumentException(getString(R.string.immich_invalid_dates));
-        c.favorites=switches.get("favorites").isChecked();c.memories=switches.get("memories").isChecked();
-        c.rating=number("rating",0,5);c.diskMb=number("diskMb",128,32768);c.syncMinutes=number("syncMinutes",5,1440);return c;
+        c.favorites=switches.get("favorites").isChecked();
+        c.memoryMode=new String[]{"off","mixed","only"}[memoryMode.getSelectedItemPosition()];c.memories="only".equals(c.memoryMode);
+        c.memoryDays=number("memoryDays",0,30);c.memoryInterval=number("memoryInterval",1,50);
+        c.offlineOnly=switches.get("offlineOnly").isChecked();
+        c.rating=number("rating",0,5);c.syncMinutes=number("syncMinutes",5,1440);return c;
     }
-    private void save(boolean all){try{read().save(this);ImmichConfig.prefs(this).edit().putBoolean("downloadAll",all).apply();finish();}catch(Exception e){report(e);}}
+    private void save(boolean all){try{ImmichConfig c=read();if(all&&c.offlineOnly){status.setText(R.string.immich_disable_offline_to_download);return;}c.save(this);ImmichConfig.prefs(this).edit().putBoolean("downloadAll",all).apply();finish();}catch(Exception e){report(e);}}
     private void report(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText(e.getMessage()==null?getString(R.string.immich_failed):e.getMessage());});}
     private void picker(String kind,String key,int title){button(title,()->{
         try{ImmichConfig c=read();status.setText(R.string.immich_connecting);worker.execute(()->{

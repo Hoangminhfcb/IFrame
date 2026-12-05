@@ -27,11 +27,14 @@ final class PhotoLoader {
     static final class Photo {
         final Bitmap photo, background;
         final String info;
+        final List<String> unavailable;
         Photo(Bitmap photo, Bitmap background, String info) {
-            this.photo = photo; this.background = background; this.info = info;
+            this(photo,background,info,java.util.Collections.emptyList());
         }
+        Photo(Bitmap photo, Bitmap background, String info,List<String> unavailable) {this.photo=photo;this.background=background;this.info=info;this.unavailable=unavailable;}
     }
     interface Callback { void ready(Photo photo); }
+    interface InformationCallback { void ready(String information); }
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0,
             TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
@@ -77,9 +80,11 @@ final class PhotoLoader {
     }
     private void stats() { usedBytes = cache.size(); budgetBytes = cache.maxSize(); }
     private String key(String path, int w, int h) {
-        if (path.startsWith("content:")) return AppLanguage.code(context) + ':' + path + ':' + w + 'x' + h;
+        String options=PhotoInformation.signature(context);
+        if (path.startsWith("content:")) return options + ':' + AppLanguage.code(context) + ':' + path + ':' + w + 'x' + h;
         File f = new File(path);
-        return AppLanguage.code(context) + ':' + path + ':' + f.lastModified() + ':' + f.length() + ':' + w + 'x' + h;
+        File metadata = new File(path + ".json");
+        return options + ':' + AppLanguage.code(context) + ':' + path + ':' + f.lastModified() + ':' + f.length() + ':' + metadata.lastModified() + ':' + metadata.length() + ':' + w + 'x' + h;
     }
     private String pageKey(List<String> paths, int w, int h, boolean crop, boolean blur) {
         StringBuilder key = new StringBuilder("page:").append(w).append('x').append(h).append(crop).append(blur);
@@ -107,6 +112,13 @@ final class PhotoLoader {
             worker.execute(() -> { if (!closed && token == generation) page(copy, w, h, crop, blur, token); });
         }
     }
+    void loadVideoInformation(String path,int width,int height,int duration,InformationCallback callback) {
+        final int token=generation;
+        if(!closed)worker.execute(()->{
+            String info=PhotoInformation.video(context,path,width,height,duration);
+            if(!closed&&token==generation)main.post(()->{if(!closed&&token==generation)callback.ready(info);});
+        });
+    }
     int preloadPages(int count, int w, int h) {
         long estimate = Math.max(1, (long) w * h * 4 * 2);
         return Math.max(2, Math.min(24 / count, (int) (cache.maxSize() / estimate)));
@@ -119,7 +131,7 @@ final class PhotoLoader {
         if (paths.size() == 1) {
             Photo photo = get(paths.get(0), w, h, blur, token);
             // Single pages share one cache entry, avoiding charging the same bitmap twice.
-            return photo;
+            return photo==null?new Photo(null,null,"",new ArrayList<>(paths)):photo;
         }
         Bitmap composed = null;
         try {
@@ -130,16 +142,17 @@ final class PhotoLoader {
             RectF[] cells = PhotoRenderer.cells(paths.size(), w, h);
             StringBuilder info = new StringBuilder();
             int valid = 0;
+            List<String> unavailable=new ArrayList<>();
             for (int i = 0; i < paths.size(); i++) {
                 if (closed || token != generation) { composed.recycle(); return null; }
                 Photo photo = get(paths.get(i), Math.round(cells[i].width()), Math.round(cells[i].height()), blur, token);
                 if (photo != null) {
                     PhotoRenderer.draw(canvas, photo, cells[i], paint, 255, crop, blur);
-                    if (info.length() > 0) info.append("\n");
-                    info.append(i + 1).append(" · ").append(photo.info.replace('\n', ' '));
+                    if (!photo.info.isEmpty()) {if (info.length() > 0) info.append("\n");info.append(i + 1).append(" · ").append(photo.info.replace('\n', ' '));}
                     valid++;
-                }
+                } else unavailable.add(paths.get(i));
             }
+            if(!unavailable.isEmpty()){composed.recycle();return new Photo(null,null,"",unavailable);}
             if (valid == 0 || closed || token != generation) { composed.recycle(); return null; }
             Photo result = new Photo(composed, null, info.toString());
             cache.put(key, result); stats(); return result;
@@ -187,13 +200,7 @@ final class PhotoLoader {
                 if (rotated != bitmap) bitmap.recycle();
                 bitmap = rotated;
             }
-            String taken = exif == null ? null : exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
-            if (taken == null && exif != null) taken = exif.getAttribute(ExifInterface.TAG_DATETIME);
-            String date = taken == null ? AppLanguage.wrap(context).getString(R.string.text_no_capture_date) : taken.replaceFirst("^(\\d{4}):(\\d{2}):(\\d{2})", "$3/$2/$1");
-            String info = date + "\n" + originalW + " × " + originalH + "  ·  "
-                    + String.format(Locale.getDefault(), "%.1f MB", MediaLibrary.size(path) / 1048576f);
-            String camera = exif == null ? null : exif.getAttribute(ExifInterface.TAG_MODEL);
-            if (camera != null) info += "  ·  " + camera;
+            String info = PhotoInformation.local(context,exif,originalW,originalH,MediaLibrary.size(path));
             String remoteInfo = ImmichLibrary.caption(context, path);
             if (remoteInfo != null) info = remoteInfo;
             Photo result = new Photo(bitmap, blurred ? blur(bitmap, token) : null, info);

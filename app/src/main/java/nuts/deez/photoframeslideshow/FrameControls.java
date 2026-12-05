@@ -21,10 +21,13 @@ final class FrameControls implements SensorEventListener {
     private final Handler handler = new Handler();
     private final SensorManager sensors;
     private final Sensor light;
-    private final TextView info, clock, date;
+    private final TextView info, clock, date, memory;
     private final ProgressBar progress;
     private final NightClockView curtain;
     private boolean dark, stopped = true, autoDark;
+    private boolean cameraDark;
+    private int cameraThreshold=8;
+    private CameraLightSensor cameraLight;
     private int darkLux = 2, lightDelay = 5;
     private boolean showProgress = true;
     private long started = SystemClock.elapsedRealtime(), candidateSince;
@@ -68,6 +71,7 @@ final class FrameControls implements SensorEventListener {
         a = activity;
         dateFormat.setDateFormatSymbols(new java.text.DateFormatSymbols(AppLanguage.locale(a)));
         info = a.findViewById(R.id.photoInfo);
+        memory = a.findViewById(R.id.memoryBadge);
         clock = a.findViewById(R.id.frameClock);
         date = a.findViewById(R.id.frameDate);
         progress = a.findViewById(R.id.photoProgress);
@@ -88,7 +92,10 @@ final class FrameControls implements SensorEventListener {
         curtain.setVisibility(value ? View.VISIBLE : View.GONE);
     }
     void resetCountdown() { started = SystemClock.elapsedRealtime(); progress.setProgress(0); }
-    void setPhoto(String text) { info.setText(text); }
+    void setPhoto(String text) { info.setText(text); info.setVisibility(FramePreferences.get(a).getBoolean("showInfo", true) && !text.isEmpty() ? View.VISIBLE : View.GONE); }
+    void setMemory(String text) {
+        memory.setText(text); memory.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
     void refreshPlayback() {
         a.updateImageHandler.removeCallbacks(a.updateImageRunnable);
         resetCountdown();
@@ -100,15 +107,24 @@ final class FrameControls implements SensorEventListener {
         autoDark = prefs.getBoolean("autoDark", true);
         darkLux = prefs.getInt("darkLux", 2);
         lightDelay = prefs.getInt("lightDelay", 5);
+        cameraDark=prefs.getBoolean("cameraDark",false);cameraThreshold=Math.max(1,Math.min(50,prefs.getInt("cameraDarkThreshold",8)));
         showProgress = prefs.getBoolean("showProgress", true);
-        info.setVisibility(prefs.getBoolean("showInfo", true) ? View.VISIBLE : View.GONE);
+        setPhoto(info.getText().toString());
         clock.setVisibility(prefs.getBoolean("showClock", true) ? View.VISIBLE : View.GONE);
         date.setVisibility(prefs.getBoolean("showClock", true) ? View.VISIBLE : View.GONE);
-        if (!autoDark) { dark = false; curtain.setVisibility(View.GONE); }
+        if (!autoDark || !cameraDark && light==null) { dark = false; curtain.setVisibility(View.GONE); }
         stopped = false;
+        handler.removeCallbacks(commitLight);
         candidateSince = 0;
         if (dark) enterNightDisplay();
-        if (autoDark && light != null) sensors.registerListener(this, light, SensorManager.SENSOR_DELAY_NORMAL);
+        if(cameraLight!=null){cameraLight.close();cameraLight=null;}
+        if(sensors!=null)sensors.unregisterListener(this);
+        if(autoDark&&cameraDark) {
+            cameraLight=new CameraLightSensor(a,new CameraLightSensor.Listener(){
+                @Override public void brightness(float score){if(!stopped&&autoDark&&cameraDark)considerLight(score,cameraThreshold,Math.max(cameraThreshold+8,cameraThreshold*1.8f));}
+                @Override public void unavailable(){handler.removeCallbacks(commitLight);candidateSince=0;}
+            });
+        } else if (autoDark && light != null) sensors.registerListener(this, light, SensorManager.SENSOR_DELAY_NORMAL);
         if (!blocked()) { a.resumeFrame(); handler.removeCallbacks(tick); handler.post(tick); }
     }
     private void enterNightDisplay() {
@@ -124,6 +140,7 @@ final class FrameControls implements SensorEventListener {
     void stop() {
         stopped = true;
         if (sensors != null) sensors.unregisterListener(this);
+        if(cameraLight!=null){cameraLight.close();cameraLight=null;}
         handler.removeCallbacksAndMessages(null);
         a.suspendFrame();
         restoreBrightness();
@@ -150,9 +167,12 @@ final class FrameControls implements SensorEventListener {
         }
     }
     @Override public void onSensorChanged(SensorEvent event) {
-        if (!autoDark || stopped) return;
-        float lux = event.values[0];
-        boolean target = dark ? lux < Math.max(darkLux + 3, darkLux * 4) : lux <= darkLux;
+        if (!autoDark || stopped || cameraDark) return;
+        considerLight(event.values[0],darkLux,Math.max(darkLux+3,darkLux*4));
+    }
+    private void considerLight(float value,float threshold,float wakeThreshold) {
+        if(Float.isNaN(value)||Float.isInfinite(value)||value<0)return;
+        boolean target = dark ? value < wakeThreshold : value <= threshold;
         if (target == dark) { handler.removeCallbacks(commitLight); candidateSince = 0; return; }
         if (candidateSince == 0 || candidateDark != target) {
             candidateDark = target;
@@ -171,6 +191,7 @@ final class FrameControls implements SensorEventListener {
     void close() {
         stopped = true;
         if (sensors != null) sensors.unregisterListener(this);
+        if(cameraLight!=null){cameraLight.close();cameraLight=null;}
         handler.removeCallbacksAndMessages(null);
         restoreBrightness();
     }

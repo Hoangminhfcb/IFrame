@@ -67,6 +67,10 @@ final class MediaLibrary {
             }
         }
         List<String> result = new ArrayList<>(sources);
+        try (MediaSupport support = new MediaSupport(context)) {
+            java.util.Iterator<String> files = result.iterator();
+            while (files.hasNext() && !Thread.currentThread().isInterrupted()) if (!support.playable(files.next())) files.remove();
+        }
         java.util.Collections.sort(result, String::compareToIgnoreCase);
         return result;
     }

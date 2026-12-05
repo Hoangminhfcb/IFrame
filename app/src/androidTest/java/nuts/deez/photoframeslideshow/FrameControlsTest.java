@@ -54,7 +54,7 @@ public class FrameControlsTest {
             SystemClock.sleep(6200);
             instrumentation.runOnMainSync(() -> {
                 assertEquals(View.VISIBLE, a.findViewById(R.id.darkCurtain).getVisibility());
-                assertEquals(0f, a.getWindow().getAttributes().screenBrightness, 0f);
+                assertEquals(Math.max(1,Math.min(20,FramePreferences.get(a).getInt("nightBrightness",3)))/100f, a.getWindow().getAttributes().screenBrightness, 0f);
                 assertFalse(a.keepAlive.isHeld());
                 assertTrue(a.controls.blocked());
             });

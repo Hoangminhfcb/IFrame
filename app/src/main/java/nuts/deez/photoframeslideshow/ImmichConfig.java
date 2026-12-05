@@ -17,9 +17,11 @@ import javax.crypto.Cipher;
 import javax.security.auth.x500.X500Principal;
 
 final class ImmichConfig {
+    static final int CACHE_MB = 4096;
     String server, key, albums, excluded, people, tags, since, until;
-    boolean favorites, memories, videos;
-    int rating, diskMb, syncMinutes;
+    boolean favorites, memories, videos, offlineOnly;
+    String memoryMode;
+    int rating, syncMinutes, memoryDays, memoryInterval;
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("Immich", Context.MODE_PRIVATE); }
     static boolean selected(Context c) { return "immich".equals(FramePreferences.get(c).getString("mediaSource", "all")); }
     static ImmichConfig load(Context c) {
@@ -31,7 +33,10 @@ final class ImmichConfig {
         s.people=p.getString("people", ""); s.tags=p.getString("tags", "");
         s.since=p.getString("since", ""); s.until=p.getString("until", "");
         s.favorites=p.getBoolean("favorites", false); s.memories=p.getBoolean("memories", false);
-        s.rating=p.getInt("rating", 0); s.diskMb=p.getInt("diskMb", 2048); s.syncMinutes=p.getInt("syncMinutes", 30);
+        s.memoryMode=p.getString("memoryMode", s.memories ? "only" : "off");
+        s.memoryDays=p.getInt("memoryDays",0); s.memoryInterval=p.getInt("memoryInterval",5);
+        s.offlineOnly=p.getBoolean("offlineOnly",false);
+        s.rating=p.getInt("rating", 0); s.syncMinutes=p.getInt("syncMinutes", 30);
         s.videos=FramePreferences.get(c).getBoolean("includeVideos", true);
         return s;
     }
@@ -41,7 +46,9 @@ final class ImmichConfig {
         prefs(c).edit().putString("server",server).putString("key",crypt(c,key,true))
             .putString("albums",albums).putString("excluded",excluded).putString("people",people).putString("tags",tags)
             .putString("since",since).putString("until",until).putBoolean("favorites",favorites).putBoolean("memories",memories)
-            .putInt("rating",rating).putInt("diskMb",diskMb).putInt("syncMinutes",syncMinutes)
+            .putString("memoryMode",memoryMode).putInt("memoryDays",memoryDays).putInt("memoryInterval",memoryInterval)
+            .putBoolean("offlineOnly",offlineOnly).remove("showStatus").remove("diskMb")
+            .putInt("rating",rating).putInt("syncMinutes",syncMinutes)
             .putLong("revision",System.currentTimeMillis()).apply();
         FramePreferences.get(c).edit().putLong("mediaRevision",System.currentTimeMillis()).apply();
     }
@@ -53,6 +60,7 @@ final class ImmichConfig {
         } catch (Exception e) { throw new IllegalArgumentException("Invalid Immich server URL"); }
     }
     String scope() throws Exception { return hash(base()+"|"+hash(key)+"|"+filter().toString()); }
+    boolean memoriesEnabled() { return !"off".equals(memoryMode); }
     static String hash(String s) throws Exception {
         StringBuilder result=new StringBuilder();
         for(byte b: MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"))) result.append(String.format(java.util.Locale.US,"%02x",b&255));

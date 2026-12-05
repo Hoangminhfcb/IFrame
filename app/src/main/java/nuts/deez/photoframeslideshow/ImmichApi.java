@@ -7,6 +7,13 @@ import java.net.*;
 import java.util.*;
 
 final class ImmichApi {
+    static final class HttpError extends IOException {
+        final int status;
+        HttpError(int status) { super("Immich HTTP " + status); this.status = status; }
+    }
+    static final class Unplayable extends IOException {
+        Unplayable(String message) { super(message); }
+    }
     private final ImmichConfig config;
     ImmichApi(ImmichConfig config) { this.config=config; }
     private HttpURLConnection open(String path,JSONObject body) throws Exception {
@@ -21,14 +28,17 @@ final class ImmichApi {
     }
     private static void check(HttpURLConnection c) throws IOException {
         int status=c.getResponseCode();
-        if(status<200||status>=300) throw new IOException("Immich HTTP "+status+(status==401?" (API key)":status==403?" (API key permissions)":""));
+        if(status<200||status>=300) throw new HttpError(status);
     }
     String json(String path,JSONObject body) throws Exception {
         HttpURLConnection c=open(path,body);
         try {
             check(c);StringBuilder text=new StringBuilder();
             try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))) {
-                char[] buf=new char[8192];int n;while((n=in.read(buf))!=-1) text.append(buf,0,n);
+                char[] buf=new char[8192];int n;while((n=in.read(buf))!=-1) {
+                    if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                    text.append(buf,0,n);
+                }
             }
             return text.toString();
         } finally { c.disconnect(); }
@@ -38,6 +48,9 @@ final class ImmichApi {
             .put("orderBy",new JSONObject().put("field","fileCreatedAt").put("direction","desc"));
         if(cursor!=null&&!cursor.isEmpty()) body.put("cursor",cursor);
         return new JSONObject(json("/search/metadata",body)).getJSONObject("assets");
+    }
+    void ping() throws Exception {
+        if(!"pong".equals(new JSONObject(json("/server/ping",null)).optString("res")))throw new IOException("Invalid Immich ping response");
     }
     List<String[]> options(String kind) throws Exception {
         List<String[]> options=new ArrayList<>();int page=1;boolean more;
@@ -56,14 +69,16 @@ final class ImmichApi {
         boolean video="VIDEO".equals(asset.optString("type"));
         HttpURLConnection c=open("/assets/"+id+(video?"/video/playback":"/thumbnail?size=preview"),null);
         try {
-            check(c);if(c.getContentLength()>max) throw new IOException("Cache file limit reached");
+            check(c);int expected=c.getContentLength();
+            if(expected>max) throw new Unplayable("Cache file limit reached");
             try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(destination)) {
                 byte[] buf=new byte[32768];int n;long total=0;
                 while((n=in.read(buf))!=-1) {
                     if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-                    total+=n;if(total>max) throw new IOException("Cache file limit reached");out.write(buf,0,n);
+                    total+=n;if(total>max) throw new Unplayable("Cache file limit reached");out.write(buf,0,n);
                 }
-                if(total==0) throw new IOException("Empty media response");out.getFD().sync();
+                if(expected>=0&&total!=expected)throw new EOFException("Incomplete media response");
+                if(total==0) throw new Unplayable("Empty media response");out.getFD().sync();
             }
         } finally {c.disconnect();}
     }

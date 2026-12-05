@@ -17,6 +17,9 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.AdapterView;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import androidx.core.app.ActivityCompat;
 import androidx.appcompat.app.AppCompatActivity;
 
 /** Dedicated, extensible settings screen. Each choice is persisted as soon as it changes. */
@@ -25,6 +28,7 @@ public class SettingsActivity extends AppCompatActivity {
     private LinearLayout content;
     private int fallbackInterval = 60;
     private TextView memory;
+    private Switch cameraSleep;
     private final StatusBarGuard statusBarGuard = new StatusBarGuard();
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private String activeLanguage;
@@ -67,13 +71,15 @@ public class SettingsActivity extends AppCompatActivity {
         text(library, this.getString(R.string.text_videos_play_on_their_own_page_and_advance_when_finished_gifs_show), 14, 0xffaab9c9, false);
         Button scan = new Button(this); scan.setText(this.getString(R.string.text_rescan_library)); scan.setAllCaps(false);
         scan.setOnClickListener(v -> {
-            prefs.edit().putLong("mediaRevision", System.currentTimeMillis()).apply();
+            prefs.edit().putLong("mediaRevision", System.currentTimeMillis()).putLong("mediaValidationRevision", System.currentTimeMillis()).apply();
             scan.setText(this.getString(R.string.text_library_will_rescan_when_you_return_to_the_frame));
         });
         library.addView(scan);
         Button permissions = new Button(this); permissions.setText(this.getString(R.string.text_photo_video_permissions)); permissions.setAllCaps(false);
-        permissions.setOnClickListener(v -> startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                android.net.Uri.parse("package:" + getPackageName()))));
+        permissions.setOnClickListener(v -> {
+            if(FrameKiosk.locked(this))FrameKiosk.exit(this);
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:" + getPackageName())));
+        });
         library.addView(permissions);
 
         LinearLayout playback = card(this.getString(R.string.text_slideshow), this.getString(R.string.text_timing_and_photo_arrangement));
@@ -93,20 +99,32 @@ public class SettingsActivity extends AppCompatActivity {
         toggle(display, this.getString(R.string.text_show_date_and_time), "showClock", true);
         toggle(display, this.getString(R.string.text_show_photo_information), "showInfo", true);
         toggle(display, this.getString(R.string.text_show_slideshow_progress), "showProgress", true);
+        LinearLayout information = card(getString(R.string.info_title), getString(R.string.info_hint));
+        for (int i = 0; i < PhotoInformation.KEYS.length; i++) toggle(information, getString(PhotoInformation.LABELS[i]), PhotoInformation.KEYS[i], i < 3);
 
         LinearLayout kiosk = card(this.getString(R.string.text_frame_mode), this.getString(R.string.text_prevent_accidental_notification_gestures_while_using_the_app));
         Switch notificationGuard = toggle(kiosk, this.getString(R.string.text_block_notification_pull_down), "blockNotificationShade", true);
-        notificationGuard.setEnabled(StatusBarGuard.supported());
+        notificationGuard.setOnCheckedChangeListener(null);
+        notificationGuard.setChecked(StatusBarGuard.supported(this) && prefs.getBoolean("blockNotificationShade",true));
+        notificationGuard.setEnabled(StatusBarGuard.supported(this));
         notificationGuard.setOnCheckedChangeListener((button, enabled) -> {
             prefs.edit().putBoolean("blockNotificationShade", enabled).apply();
             statusBarGuard.start(this);
         });
         text(kiosk, StatusBarGuard.supported()
                 ? this.getString(R.string.text_uses_overlay_permission_to_block_the_top_edge_the_overlay_is_remo)
-                : this.getString(R.string.text_android_8_and_later_require_device_kiosk_provisioning_to_fully_lo), 14, 0xffaab9c9, false);
+                : this.getString(FrameKiosk.available(this)?R.string.kiosk_ready:R.string.kiosk_setup_needed), 14, 0xffaab9c9, false);
         if (StatusBarGuard.supported()) {
             Button overlay = new Button(this); overlay.setText(this.getString(R.string.text_notification_blocking_permission)); overlay.setAllCaps(false);
             overlay.setOnClickListener(v -> StatusBarGuard.openPermission(this)); kiosk.addView(overlay);
+        }
+        if(FrameKiosk.available(this)) {
+            Button exit=new Button(this);exit.setText(R.string.kiosk_exit);exit.setAllCaps(false);exit.setTag("exitKiosk");
+            exit.setOnClickListener(v->{FrameKiosk.exit(this);notificationGuard.setChecked(false);});kiosk.addView(exit);
+            Button release=new Button(this);release.setText(R.string.kiosk_release);release.setAllCaps(false);
+            release.setOnClickListener(v->new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.kiosk_release)
+                .setMessage(R.string.kiosk_release_confirm).setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(android.R.string.ok,(dialog,which)->FrameKiosk.releaseManagement(this)).show());kiosk.addView(release);
         }
 
         LinearLayout schedule = card(this.getString(R.string.text_operating_hours), this.getString(R.string.text_runs_all_day_by_default_sleeps_when_the_room_is_dark));
@@ -120,11 +138,26 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout night = card(this.getString(R.string.text_night_clock), this.getString(R.string.text_fullscreen_clock_and_monthly_calendar_in_a_dark_room));
         SensorManager manager = (SensorManager) getSystemService(SENSOR_SERVICE);
         boolean hasLight = manager != null && manager.getDefaultSensor(Sensor.TYPE_LIGHT) != null;
+        boolean hasCamera=CameraLightSensor.available(this);
         Switch sleep = toggle(night, this.getString(R.string.text_show_calendar_automatically_in_darkness), "autoDark", true);
-        sleep.setEnabled(hasLight);
+        sleep.setEnabled(hasLight||hasCamera);
         if (!hasLight) text(night, this.getString(R.string.text_this_device_has_no_light_sensor), 14, 0xffdfbb86, false);
+        cameraSleep=toggle(night,getString(R.string.camera_dark_enable),"cameraDark",false);cameraSleep.setEnabled(hasCamera);
+        cameraSleep.setOnCheckedChangeListener((button,enabled)->{
+            prefs.edit().putBoolean("cameraDark",enabled).apply();
+            View luxControl=content.findViewWithTag("darkLux");if(luxControl!=null)luxControl.setEnabled(hasLight&&!enabled);
+            View cameraControl=content.findViewWithTag("cameraDarkThreshold");if(cameraControl!=null)cameraControl.setEnabled(enabled);
+            if(enabled){sleep.setChecked(true);if(!CameraLightSensor.permission(this)&&android.os.Build.VERSION.SDK_INT>=23)ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.CAMERA},82);}
+        });
+        text(night,getString(R.string.camera_dark_hint),14,0xffaab9c9,false);
+        if(!hasCamera)text(night,getString(R.string.camera_dark_no_front),14,0xffdfbb86,false);
+        choice(night,getString(R.string.camera_dark_threshold),"cameraDarkThreshold",new int[]{3,5,8,12,20,30},new String[]{"3 / 100","5 / 100","8 / 100","12 / 100","20 / 100","30 / 100"},8);
+        content.findViewWithTag("cameraDarkThreshold").setEnabled(cameraSleep.isChecked());
+        String cameraStatus=!CameraLightSensor.permission(this)?getString(R.string.camera_dark_permission):!CameraLightSensor.problem.isEmpty()?getString(R.string.camera_dark_problem):Float.isNaN(CameraLightSensor.latestScore)?getString(R.string.camera_dark_waiting):getString(R.string.camera_dark_reading,CameraLightSensor.latestScore);
+        text(night,cameraStatus,14,0xff77d7c9,false);
         choice(night, this.getString(R.string.text_darkness_threshold), "darkLux", new int[]{1,2,5,10,20},
                 new String[]{"1 lux","2 lux","5 lux","10 lux","20 lux"}, 2);
+        content.findViewWithTag("darkLux").setEnabled(hasLight&&!cameraSleep.isChecked());
         choice(night, this.getString(R.string.text_light_stabilization_delay), "lightDelay", new int[]{3,5,10,30},
                 new String[]{this.getString(R.string.text_3_seconds_73),this.getString(R.string.text_5_seconds_74),this.getString(R.string.text_10_seconds_75),this.getString(R.string.text_30_seconds_76)}, 5);
         choice(night, this.getString(R.string.text_night_clock_brightness), "nightBrightness", new int[]{1,3,5,10,20},
@@ -145,6 +178,13 @@ public class SettingsActivity extends AppCompatActivity {
         text(content, this.getString(R.string.text_tap_left_right_or_swipe_to_change_pages_hold_to_pause_play_double), 14, 0xffaab9c9, false);
     }
     @Override protected void onResume() { super.onResume(); statusBarGuard.start(this); }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==82&&(results.length==0||results[0]!=PackageManager.PERMISSION_GRANTED)){
+            prefs.edit().putBoolean("cameraDark",false).apply();if(cameraSleep!=null)cameraSleep.setChecked(false);
+            android.widget.Toast.makeText(this,R.string.camera_dark_permission,android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
     @Override protected void onPause() { statusBarGuard.stop(); super.onPause(); }
     @Override protected void onDestroy() { statusBarGuard.stop(); super.onDestroy(); }
     private LinearLayout card(String title, String subtitle) {

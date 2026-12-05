@@ -17,10 +17,12 @@ final class StatusBarGuard {
     private View edge;
     private WindowManager windows;
     static boolean supported() { return Build.VERSION.SDK_INT < 26; }
+    static boolean supported(Context context) { return supported() || FrameKiosk.available(context); }
     static boolean permissionGranted(Context context) { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context); }
     @SuppressWarnings("deprecation")
     void start(Activity activity) {
         stop();
+        if(Build.VERSION.SDK_INT>=26){FrameKiosk.apply(activity);return;}
         if (!supported() || !FramePreferences.get(activity).getBoolean("blockNotificationShade", true) || !permissionGranted(activity)) return;
         windows = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
         int resource = activity.getResources().getIdentifier("status_bar_height", "dimen", "android");

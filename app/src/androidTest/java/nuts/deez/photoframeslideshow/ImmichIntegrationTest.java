@@ -35,6 +35,8 @@ public class ImmichIntegrationTest {
         Instrumentation ins=InstrumentationRegistry.getInstrumentation();Context c=ins.getTargetContext();
         SharedPreferences p=FramePreferences.get(c);String source=p.getString("mediaSource","all");
         int count=p.getInt("photoCount",1);boolean dark=p.getBoolean("autoDark",true);
+        boolean offline=ImmichConfig.prefs(c).getBoolean("offlineOnly",false);
+        ImmichConfig.prefs(c).edit().putBoolean("offlineOnly",true).commit();
         p.edit().putString("mediaSource","pictures").putBoolean("autoDark",false).putInt("photoCount",4).commit();
         MainActivity a=(MainActivity)ins.startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try {
@@ -50,13 +52,13 @@ public class ImmichIntegrationTest {
                 p.edit().putString("mediaSource","pictures").commit();a.applySettings();
                 assertTrue(a.allPictures.isEmpty());assertTrue(a.picturesRemaining.isEmpty());assertEquals(-1,a.imageIndex);
             });
-        } finally {ins.runOnMainSync(a::finish);p.edit().putString("mediaSource",source).putInt("photoCount",count).putBoolean("autoDark",dark).commit();}
+        } finally {ins.runOnMainSync(a::finish);p.edit().putString("mediaSource",source).putInt("photoCount",count).putBoolean("autoDark",dark).commit();ImmichConfig.prefs(c).edit().putBoolean("offlineOnly",offline).commit();}
     }
     @Test public void directSourceCachesMediaAndReopensWhenServerIsOffline() throws Exception {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         ImmichConfig cfg=ImmichConfig.load(c);
         cfg.key="fixture-key";cfg.albums="";cfg.excluded="";cfg.people="";cfg.tags="";cfg.since="";cfg.until="";
-        cfg.favorites=false;cfg.memories=false;cfg.rating=0;cfg.diskMb=128;cfg.syncMinutes=5;cfg.videos=false;
+        cfg.favorites=false;cfg.memories=false;cfg.memoryMode="off";cfg.offlineOnly=false;cfg.rating=0;cfg.syncMinutes=5;cfg.videos=false;
         byte[] preview;Bitmap bitmap=Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,90,bytes);bitmap.recycle();preview=bytes.toByteArray();
         ServerSocket server=new ServerSocket(0,10,InetAddress.getByName("127.0.0.1"));
